@@ -47,3 +47,39 @@ def test_neighbors_filters_by_kind(tmp_path):
     g = build_graph(notes)
     wl_nbrs = neighbors(g, "a.md", depth=1, edge_kinds={"wikilink"})
     assert any(n[0] == "b.md" and n[2] == "wikilink" for n in wl_nbrs)
+
+
+def test_weighted_shortest_path_prefers_wikilink(tmp_path):
+    """A→B via wikilink should beat A→C→B via shared_tag pair."""
+    notes = _vault_with(tmp_path, {
+        "a.md": "---\ntype: note\ntags: [common]\n---\n# A\n[[b]]\n",
+        "b.md": "---\ntype: note\ntags: [common]\n---\n# B\n",
+        "c.md": "---\ntype: note\ntags: [common]\n---\n# C\n",
+    })
+    from synapse.graph import build_graph, weighted_shortest_path
+    g = build_graph(notes)
+    p = weighted_shortest_path(g, "a.md", "b.md")
+    assert p is not None
+    assert len(p) == 2
+    assert p[1]["via_kind"] == "wikilink"
+    assert p[1]["edge_weight"] == 1.0
+
+
+def test_weighted_shortest_path_returns_none_for_disconnected(tmp_path):
+    notes = _vault_with(tmp_path, {
+        "a.md": "---\ntype: note\n---\n# A\n",
+        "b.md": "---\ntype: note\n---\n# B\n",
+    })
+    from synapse.graph import build_graph, weighted_shortest_path
+    g = build_graph(notes)
+    assert weighted_shortest_path(g, "a.md", "b.md") is None
+
+
+def test_weighted_shortest_path_handles_missing_endpoint(tmp_path):
+    notes = _vault_with(tmp_path, {
+        "a.md": "---\ntype: note\n---\n# A\n[[b]]\n",
+        "b.md": "---\ntype: note\n---\n# B\n",
+    })
+    from synapse.graph import build_graph, weighted_shortest_path
+    g = build_graph(notes)
+    assert weighted_shortest_path(g, "a.md", "nonexistent.md") is None
