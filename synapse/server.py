@@ -149,6 +149,40 @@ def get_neighbors(path: str, depth: int = 1, edge_kinds: str = "") -> dict:
     }
 
 
+@mcp.tool()
+def find_path(from_path: str, to_path: str) -> dict:
+    """Find the shortest weighted path between two notes through the graph.
+
+    Edge weights encode preference: wikilink (1.0) > shared_room (1.5)
+    > shared_track (2.0) > shared_tag (3.0). The returned path prefers
+    semantically stronger connections.
+
+    Use this for "how is X related to Y?" — the path itself is the answer.
+
+    Args:
+        from_path: vault-relative source path
+        to_path: vault-relative destination path
+    """
+    _, _, graph = _ensure_loaded()
+    path = weighted_shortest_path(graph, from_path, to_path)
+    if path is None:
+        return {
+            "from": from_path,
+            "to": to_path,
+            "found": False,
+            "reason": "no path exists or one of the endpoints is missing",
+        }
+    total = sum(hop["edge_weight"] for hop in path)
+    return {
+        "from": from_path,
+        "to": to_path,
+        "found": True,
+        "hops": len(path) - 1,
+        "total_weight": round(total, 2),
+        "path": path,
+    }
+
+
 def main() -> None:
     """Entrypoint for `synapse-mcp` if installed as a script."""
     mcp.run()
