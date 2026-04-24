@@ -1,0 +1,39 @@
+[project]
+name = "synapse"
+version = "0.1.0"
+description = "GraphRAG MCP server over Obsidian-style markdown vaults. Read layer for accumulated knowledge."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Mike Simonson", email = "m.simonson@protonmail.com"}]
+keywords = ["mcp", "graphrag", "obsidian", "knowledge-graph", "rag"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+dependencies = [
+    "fastmcp>=2.0",
+    "chromadb>=0.5",
+    "networkx>=3.2",
+    "pyyaml>=6.0",
+    "python-frontmatter>=1.1",
+    "httpx>=0.27",        # ollama client
+    "click>=8.1",         # cli
+]
+
+[project.optional-dependencies]
+rerank = ["FlagEmbedding>=1.2"]   # phase 3
+test = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+synapse = "synapse.cli:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["synapse*"]

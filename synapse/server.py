@@ -1,0 +1,112 @@
+"""Synapse MCP server.
+
+Exposes vault-graph retrieval as MCP tools. Phase 1 ships two tools:
+  - search_vault: hybrid retrieval over the indexed vault
+  - get_note: fetch full content of a specific note
+
+Phase 2 will add get_neighbors, find_path, cluster_summary, recent_activity.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fastmcp import FastMCP
+
+from .embeddings import OllamaEmbedder
+from .graph import load_graph, build_graph
+from .indexer import index_vault
+from .retrievers.hybrid import hybrid_search
+from .vector_store import VectorStore
+
+VAULT_PATH = Path(os.getenv("SYNAPSE_VAULT", "~/vault")).expanduser()
+STATE_DIR = Path(os.getenv("SYNAPSE_STATE", "~/.synapse")).expanduser()
+GRAPH_PATH = STATE_DIR / "graph.pkl"
+CACHE_PATH = STATE_DIR / "index_cache.json"
+
+mcp = FastMCP("synapse")
+
+# Lazy singletons — built on first request, refreshed via reindex tool
+_state: dict = {"embedder": None, "store": None, "graph": None}
+
+
+def _ensure_loaded() -> tuple[OllamaEmbedder, VectorStore, object]:
+    if _state["embedder"] is None:
+        _state["embedder"] = OllamaEmbedder()
+    if _state["store"] is None:
+        _state["store"] = VectorStore()
+    if _state["graph"] is None:
+        g = load_graph(GRAPH_PATH)
+        if g is None:
+            # Build from scratch — first run with no cached graph
+            notes, _ = index_vault(VAULT_PATH, CACHE_PATH, force=True)
+            g = build_graph(notes)
+        _state["graph"] = g
+    return _state["embedder"], _state["store"], _state["graph"]
+
+
+@mcp.tool()
+def search_vault(query: str, k: int = 10) -> dict:
+    """Search the vault using hybrid vector + graph retrieval.
+
+    Returns ranked notes most relevant to the query. Results are graph-aware:
+    notes that connect to other strong matches get a cluster-reinforcement
+    boost, and the top results' neighbors join the pool with discounted scores.
+
+    Args:
+        query: natural-language query
+        k: number of results to return (default 10, max 30)
+    """
+    k = max(1, min(int(k), 30))
+    embedder, store, graph = _ensure_loaded()
+    results = hybrid_search(query, embedder, store, graph, k=k)
+    return {
+        "query": query,
+        "count": len(results),
+        "results": [
+            {
+                "path": r.path,
+                "title": r.title,
+                "note_type": r.note_type,
+                "score": round(r.score, 4),
+                "vector_score": round(r.vector_score, 4),
+                "graph_boost": round(r.graph_boost, 4),
+                "via": r.via,
+                "snippet": r.snippet,
+            }
+            for r in results
+        ],
+    }
+
+
+@mcp.tool()
+def get_note(path: str) -> dict:
+    """Fetch the full content of a specific note by its vault-relative path.
+
+    Args:
+        path: vault-relative path, e.g. '40-Dream-Cycle/ai_research/2026-04-22-changelog.md'
+    """
+    full = VAULT_PATH / path
+    try:
+        full = full.resolve()
+        if not str(full).startswith(str(VAULT_PATH.resolve())):
+            return {"error": "path escapes vault"}
+        if not full.exists():
+            return {"error": "not found", "path": path}
+        return {
+            "path": path,
+            "content": full.read_text(encoding="utf-8", errors="replace"),
+            "size": full.stat().st_size,
+        }
+    except Exception as e:
+        return {"error": str(e), "path": path}
+
+
+def main() -> None:
+    """Entrypoint for `synapse-mcp` if installed as a script."""
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
