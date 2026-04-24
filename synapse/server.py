@@ -18,6 +18,7 @@ from fastmcp import FastMCP
 from .embeddings import OllamaEmbedder
 from .graph import load_graph, build_graph, neighbors as graph_neighbors, weighted_shortest_path
 from .indexer import index_vault
+from .cluster import cluster_report
 from .retrievers.hybrid import hybrid_search
 from .vector_store import VectorStore
 
@@ -231,6 +232,38 @@ def recent_activity(days: int = 7, types: str = "", k: int = 30) -> dict:
         "type_filter": sorted(type_filter) if type_filter else [],
         "count": len(out),
         "notes": out[:k],
+    }
+
+
+@mcp.tool()
+def cluster_summary(query: str, k: int = 8, expand_neighbors: bool = True) -> dict:
+    """Identify the topical cluster around a query.
+
+    Runs hybrid retrieval to find candidates, then induces a subgraph
+    (optionally including their immediate neighbors) and analyzes it:
+
+      - central_nodes: highest degree centrality (most internally connected)
+      - bridge_nodes: highest betweenness (connect otherwise-separate groups)
+      - sub_clusters: connected components in the induced subgraph
+
+    Returns evidence, not narrative — the calling LLM does the synthesis.
+    Use this for "what do I know about X?" — the answer is the structure
+    of the cluster, not just a list of similar notes.
+
+    Args:
+        query: natural-language query to seed the cluster
+        k: number of seed candidates to retrieve (default 8, max 20)
+        expand_neighbors: include candidates' immediate graph neighbors
+                         in the analysis (default true)
+    """
+    k = max(1, min(int(k), 20))
+    embedder, store, graph = _ensure_loaded()
+    results = hybrid_search(query, embedder, store, graph, k=k)
+    candidates = [r.path for r in results]
+    report = cluster_report(graph, candidates, expand_neighbors=expand_neighbors)
+    return {
+        "query": query,
+        **report,
     }
 
 
