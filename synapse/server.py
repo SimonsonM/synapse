@@ -15,7 +15,7 @@ from pathlib import Path
 from fastmcp import FastMCP
 
 from .embeddings import OllamaEmbedder
-from .graph import load_graph, build_graph
+from .graph import load_graph, build_graph, neighbors as graph_neighbors, weighted_shortest_path
 from .indexer import index_vault
 from .retrievers.hybrid import hybrid_search
 from .vector_store import VectorStore
@@ -106,6 +106,47 @@ def get_note(path: str) -> dict:
         }
     except Exception as e:
         return {"error": str(e), "path": path}
+
+
+@mcp.tool()
+def get_neighbors(path: str, depth: int = 1, edge_kinds: str = "") -> dict:
+    """Return the graph neighbors of a note, optionally filtered by edge kind.
+
+    Edge kinds: wikilink, shared_tag, shared_room, shared_track. Pass a
+    comma-separated string (e.g. "wikilink,shared_room") or empty for all.
+
+    Args:
+        path: vault-relative path of the source note
+        depth: how many hops to traverse (default 1, max 4)
+        edge_kinds: comma-separated edge kinds to include (default: all)
+    """
+    depth = max(1, min(int(depth), 4))
+    _, _, graph = _ensure_loaded()
+
+    kinds_set: set[str] | None = None
+    if edge_kinds.strip():
+        kinds_set = {k.strip() for k in edge_kinds.split(",") if k.strip()}
+
+    raw = graph_neighbors(graph, path, depth=depth, edge_kinds=kinds_set)
+    out = []
+    for nbr_path, distance, via in raw:
+        node_data = graph.nodes.get(nbr_path, {})
+        out.append({
+            "path": nbr_path,
+            "title": node_data.get("title", nbr_path),
+            "note_type": node_data.get("note_type", ""),
+            "distance": distance,
+            "via_kind": via,
+        })
+    # Stable order: distance asc, then strongest edge kind, then path
+    kind_rank = {"wikilink": 0, "shared_room": 1, "shared_track": 2, "shared_tag": 3}
+    out.sort(key=lambda r: (r["distance"], kind_rank.get(r["via_kind"], 99), r["path"]))
+    return {
+        "source": path,
+        "depth": depth,
+        "count": len(out),
+        "neighbors": out,
+    }
 
 
 def main() -> None:
