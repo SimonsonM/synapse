@@ -100,3 +100,59 @@ its own reasoning style to the retrieved material.
   weighted by edge kind: wikilink > shared_room > shared_tag)
 - Whether to support multiple vaults (probably no — keep it one-vault,
   let users run multiple servers if they need)
+
+
+## Why edge weights for path-finding (Phase 2)
+
+`find_path` would be misleading without weighted edges. shared_tag is a
+weak signal — two unrelated notes can share the same generic tag — so a
+shortest path that prefers shared_tag hops produces meaningless chains.
+
+The weights:
+
+  - wikilink: 1.0  (explicit author intent)
+  - shared_room: 1.5  (specific Lumen-session context)
+  - shared_track: 2.0  (specific Dream Cycle track)
+  - shared_tag: 3.0  (generic, often noisy)
+
+Lower is preferred. The path-finder collapses MultiDiGraph parallel
+edges to the lowest-weight one, then runs NetworkX shortest_path with
+weight='weight'. Total weight is returned alongside the path so the
+caller can judge path quality at a glance.
+
+## Why cluster_summary returns structure, not narrative (Phase 2)
+
+The temptation: have cluster_summary call an LLM to write a paragraph
+summarizing what the cluster represents. That would be more immediately
+useful but reintroduces the LLM at query time, which we explicitly
+chose to avoid in Phase 1.
+
+Returning structure (central nodes, bridges, sub-clusters) lets the
+calling LLM (Claude Desktop, Claude Code, Dream Cycle's research phase)
+do the synthesis. It can apply its own style, weight different signals,
+and integrate the cluster info with whatever else it's working on.
+Synapse stays evidence-only and deterministic.
+
+## Why recent_activity is metadata-only (Phase 2)
+
+Generic temporal queries ("what have I been working on") have no
+content keywords, so vector retrieval handles them poorly. They also
+don't need vector retrieval — the answer is "look at the most recent
+mtimes." Building a separate code path that touches only the graph
+(which already stores mtimes from indexing) is faster, cheaper, and
+more correct than trying to coerce vector search into doing temporal
+reasoning.
+
+Same principle applies to type filtering: the graph nodes already carry
+note_type, so filtering is a single comprehension. No need to push
+type into a vector store metadata filter.
+
+## Why graph state mtime-reloads in the running server (Phase 2)
+
+The Phase 1 server cached the graph indefinitely. When `synapse index`
+re-ran, the running MCP server still served the stale graph until
+restart. That's a real foot-gun.
+
+Phase 2 stat()'s the graph pickle on every `_ensure_loaded()` call and
+reloads if the on-disk mtime is newer than the cached copy. The check
+is cheap (a single stat call), and reloading happens only when needed.

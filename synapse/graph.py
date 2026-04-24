@@ -153,6 +153,72 @@ def load_graph(path: Path) -> nx.MultiDiGraph | None:
         return None
 
 
+# Edge weights for path-finding. Lower is "stronger" (preferred).
+# wikilink: explicit author intent, strongest signal.
+# shared_room: same Lumen room (e.g., both "technical"), specific context.
+# shared_track: same Dream Cycle track, specific context.
+# shared_tag: weakest, generic tags can connect unrelated things.
+EDGE_WEIGHTS = {
+    "wikilink": 1.0,
+    "shared_room": 1.5,
+    "shared_track": 2.0,
+    "shared_tag": 3.0,
+}
+DEFAULT_EDGE_WEIGHT = 5.0
+
+
+def weighted_shortest_path(g: nx.MultiDiGraph, source: str, target: str) -> list[dict] | None:
+    """Find the weighted shortest path from source to target.
+
+    Returns a list of {path, title, via_kind, weight} dicts, or None if no
+    path exists. The first entry has via_kind=None (it's the starting node).
+    """
+    if source not in g or target not in g:
+        return None
+
+    # NetworkX shortest_path on MultiDiGraph picks one parallel edge.
+    # We compute by collapsing to a weighted DiGraph keeping the best edge.
+    flat = nx.DiGraph()
+    for u, v, data in g.edges(data=True):
+        kind = data.get("kind", "")
+        w = EDGE_WEIGHTS.get(kind, DEFAULT_EDGE_WEIGHT)
+        if flat.has_edge(u, v):
+            if w < flat[u][v]["weight"]:
+                flat[u][v]["weight"] = w
+                flat[u][v]["kind"] = kind
+        else:
+            flat.add_edge(u, v, weight=w, kind=kind)
+    for n, data in g.nodes(data=True):
+        if not flat.has_node(n):
+            flat.add_node(n, **data)
+        else:
+            flat.nodes[n].update(data)
+
+    try:
+        node_path = nx.shortest_path(flat, source, target, weight="weight")
+    except (nx.NetworkXNoPath, nx.NodeNotFound):
+        return None
+
+    out = []
+    for i, node in enumerate(node_path):
+        node_data = g.nodes.get(node, {})
+        if i == 0:
+            via = None
+            weight = 0.0
+        else:
+            prev = node_path[i - 1]
+            via = flat[prev][node]["kind"]
+            weight = flat[prev][node]["weight"]
+        out.append({
+            "path": node,
+            "title": node_data.get("title", node),
+            "note_type": node_data.get("note_type", ""),
+            "via_kind": via,
+            "edge_weight": weight,
+        })
+    return out
+
+
 def graph_stats(g: nx.MultiDiGraph) -> dict:
     edge_kinds: dict[str, int] = defaultdict(int)
     for _, _, data in g.edges(data=True):
