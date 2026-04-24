@@ -27,8 +27,9 @@ CACHE_PATH = STATE_DIR / "index_cache.json"
 
 mcp = FastMCP("synapse")
 
-# Lazy singletons — built on first request, refreshed via reindex tool
-_state: dict = {"embedder": None, "store": None, "graph": None}
+# Lazy singletons — built on first request. Graph is mtime-checked so
+# `synapse index` runs are picked up without restarting the MCP server.
+_state: dict = {"embedder": None, "store": None, "graph": None, "graph_mtime": 0.0}
 
 
 def _ensure_loaded() -> tuple[OllamaEmbedder, VectorStore, object]:
@@ -36,13 +37,17 @@ def _ensure_loaded() -> tuple[OllamaEmbedder, VectorStore, object]:
         _state["embedder"] = OllamaEmbedder()
     if _state["store"] is None:
         _state["store"] = VectorStore()
-    if _state["graph"] is None:
+
+    current_mtime = GRAPH_PATH.stat().st_mtime if GRAPH_PATH.exists() else 0.0
+    if _state["graph"] is None or current_mtime > _state["graph_mtime"]:
         g = load_graph(GRAPH_PATH)
         if g is None:
             # Build from scratch — first run with no cached graph
             notes, _ = index_vault(VAULT_PATH, CACHE_PATH, force=True)
             g = build_graph(notes)
+            current_mtime = GRAPH_PATH.stat().st_mtime if GRAPH_PATH.exists() else 0.0
         _state["graph"] = g
+        _state["graph_mtime"] = current_mtime
     return _state["embedder"], _state["store"], _state["graph"]
 
 
