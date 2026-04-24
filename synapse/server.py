@@ -10,6 +10,7 @@ Phase 2 will add get_neighbors, find_path, cluster_summary, recent_activity.
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 from fastmcp import FastMCP
@@ -180,6 +181,56 @@ def find_path(from_path: str, to_path: str) -> dict:
         "hops": len(path) - 1,
         "total_weight": round(total, 2),
         "path": path,
+    }
+
+
+@mcp.tool()
+def recent_activity(days: int = 7, types: str = "", k: int = 30) -> dict:
+    """List recently created or updated notes. Pure metadata query — no embeddings.
+
+    Use this for "what have I been working on lately?" — the question
+    that vector search handles poorly because there's no content keyword
+    to match.
+
+    Args:
+        days: how many days back to look (1-365, default 7)
+        types: comma-separated note types to include (e.g.
+               "paper,lumen-session,dream-cycle"), or empty for all
+        k: max results (default 30, max 200)
+    """
+    days = max(1, min(int(days), 365))
+    k = max(1, min(int(k), 200))
+    _, _, graph = _ensure_loaded()
+
+    type_filter: set[str] | None = None
+    if types.strip():
+        type_filter = {t.strip() for t in types.split(",") if t.strip()}
+
+    cutoff = time.time() - (days * 86400)
+    out = []
+    for node, data in graph.nodes(data=True):
+        if data.get("note_type") == "dangling":
+            continue
+        mtime = data.get("mtime", 0.0)
+        if mtime < cutoff:
+            continue
+        nt = data.get("note_type", "")
+        if type_filter and nt not in type_filter:
+            continue
+        out.append({
+            "path": node,
+            "title": data.get("title", node),
+            "note_type": nt,
+            "mtime": mtime,
+            "age_days": round((time.time() - mtime) / 86400, 2),
+            "tags": data.get("tags", []),
+        })
+    out.sort(key=lambda r: r["mtime"], reverse=True)
+    return {
+        "days": days,
+        "type_filter": sorted(type_filter) if type_filter else [],
+        "count": len(out),
+        "notes": out[:k],
     }
 
 
