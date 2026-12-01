@@ -7,7 +7,6 @@ Ollama embedding model.
 from __future__ import annotations
 
 import os
-from typing import Iterable
 
 import httpx
 

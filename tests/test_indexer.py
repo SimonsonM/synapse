@@ -1,10 +1,9 @@
 """Indexer unit tests against a synthetic mini-vault."""
 
-from pathlib import Path
 
 import pytest
 
-from synapse.indexer import parse_note, walk_vault, IndexCache, index_vault
+from synapse.indexer import parse_note, walk_vault, index_vault
 
 
 @pytest.fixture

@@ -5,7 +5,7 @@ description = "GraphRAG MCP server over Obsidian-style markdown vaults. Read lay
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
-authors = [{name = "Mike Simonson", email = "m.simonson@protonmail.com"}]
+authors = [{name = "SimonsonM", email = "51806894+SimonsonM@users.noreply.github.com"}]
 keywords = ["mcp", "graphrag", "obsidian", "knowledge-graph", "rag"]
 classifiers = [
     "Development Status :: 3 - Alpha",
