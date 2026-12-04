@@ -91,9 +91,11 @@ Configure via env:
 SYNAPSE_VAULT=~/my-vault              # default: ~/vault
 SYNAPSE_STATE=~/.synapse              # default: ~/.synapse
 SYNAPSE_EMBED_MODEL=nomic-embed-text  # default: nomic-embed-text
-SYNAPSE_CHROMA_PATH=~/.synapse/chroma
+SYNAPSE_CHROMA_PATH=~/.synapse/chroma  # default: $SYNAPSE_STATE/chroma
 OLLAMA_BASE_URL=http://localhost:11434
 ```
+
+If search misses notes you know are in the vault, run `synapse index --force` once. Versions before Dec 2026 could mark notes as indexed without embedding them (when the MCP server started before the first index, or when Ollama failed partway through).
 
 ## MCP integration
 

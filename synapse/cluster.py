@@ -63,7 +63,7 @@ def cluster_report(
         if p in g:
             pool.add(p)
             if expand_neighbors:
-                for _, nbr, _ in g.out_edges(p, data=True):
+                for nbr in set(g.successors(p)) | set(g.predecessors(p)):
                     node_data = g.nodes.get(nbr, {})
                     if node_data.get("note_type") != "dangling":
                         pool.add(nbr)

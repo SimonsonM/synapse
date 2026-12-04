@@ -17,6 +17,14 @@ import frontmatter
 
 # [[wikilink]] or [[wikilink|alias]] or [[wikilink#section]]
 _WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]")
+# Fenced code blocks: a "# comment" or "[[x]]" inside one isn't a title or a link.
+_FENCE = re.compile(r"^(```|~~~).*?^\1", re.MULTILINE | re.DOTALL)
+# ![[diagram.png]] embeds an attachment, not a note.
+_ATTACHMENT = re.compile(r"\.(png|jpe?g|gif|svg|webp|pdf|mp3|mp4|webm|wav|canvas|excalidraw)$", re.I)
+
+
+def _strip_code(body: str) -> str:
+    return _FENCE.sub("", body)
 
 
 @dataclass
@@ -37,24 +45,27 @@ class Note:
 
 
 def _extract_title(body: str, fallback: str) -> str:
-    for line in body.splitlines():
-        line = line.strip()
+    for raw_line in _strip_code(body).splitlines():
+        line = raw_line.strip()
         if line.startswith("# "):
             return line[2:].strip()
     return fallback
 
 
 def _extract_wikilinks(body: str) -> list[str]:
-    return list(dict.fromkeys(m.group(1).strip() for m in _WIKILINK.finditer(body)))
+    targets = (m.group(1).strip() for m in _WIKILINK.finditer(_strip_code(body)))
+    return list(dict.fromkeys(t for t in targets if t and not _ATTACHMENT.search(t)))
 
 
 def _extract_tags(fm: dict) -> list[str]:
     raw = fm.get("tags", [])
     if isinstance(raw, str):
-        return [raw]
-    if isinstance(raw, list):
-        return [str(t) for t in raw]
-    return []
+        # Obsidian allows "tags: a, b" or "tags: #a #b"
+        raw = re.split(r"[,\s]+", raw)
+    if not isinstance(raw, list):
+        return []
+    tags = (str(t).strip().lstrip("#") for t in raw if t is not None)
+    return list(dict.fromkeys(t for t in tags if t))
 
 
 def parse_note(path: Path, vault_root: Path) -> Note:

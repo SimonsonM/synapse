@@ -29,14 +29,18 @@ def build_graph(notes: list[Note]) -> nx.MultiDiGraph:
     # Build a resolver: wikilink target -> note path
     by_title = {}
     by_stem = {}
+    by_relpath = {}
     for n in notes:
         by_title.setdefault(n.title.lower(), n.path)
         stem = Path(n.path).stem
         by_stem.setdefault(stem.lower(), n.path)
+        by_relpath[n.path.lower().removesuffix(".md")] = n.path
 
     def resolve(target: str) -> str | None:
-        t = target.lower().strip()
-        return by_title.get(t) or by_stem.get(t)
+        # Obsidian matches file names first. [[folder/note]] and [[note.md]] are valid too.
+        t = target.lower().strip().removesuffix(".md")
+        return (by_relpath.get(t) or by_stem.get(t.rsplit("/", 1)[-1])
+                or by_title.get(target.lower().strip()))
 
     # Add nodes
     for n in notes:

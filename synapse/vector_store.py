@@ -14,7 +14,10 @@ from chromadb.config import Settings
 
 from .indexer import Note
 
-DEFAULT_PATH = os.getenv("SYNAPSE_CHROMA_PATH", "~/.synapse/chroma")
+# Lives inside the state dir unless SYNAPSE_CHROMA_PATH says otherwise, so
+# --state / SYNAPSE_STATE keep each vault's embeddings separate.
+DEFAULT_PATH = os.getenv("SYNAPSE_CHROMA_PATH") or str(
+    Path(os.getenv("SYNAPSE_STATE", "~/.synapse")) / "chroma")
 DEFAULT_COLLECTION = os.getenv("SYNAPSE_COLLECTION", "vault")
 
 # Truncate note bodies to this many chars before embedding. nomic-embed-text

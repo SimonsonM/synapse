@@ -16,7 +16,7 @@ from pathlib import Path
 from fastmcp import FastMCP
 
 from .embeddings import OllamaEmbedder
-from .graph import load_graph, build_graph, neighbors as graph_neighbors, weighted_shortest_path
+from .graph import load_graph, build_graph, save_graph, neighbors as graph_neighbors, weighted_shortest_path
 from .indexer import index_vault
 from .cluster import cluster_report
 from .retrievers.hybrid import hybrid_search
@@ -25,7 +25,6 @@ from .vector_store import VectorStore
 VAULT_PATH = Path(os.getenv("SYNAPSE_VAULT", "~/vault")).expanduser()
 STATE_DIR = Path(os.getenv("SYNAPSE_STATE", "~/.synapse")).expanduser()
 GRAPH_PATH = STATE_DIR / "graph.pkl"
-CACHE_PATH = STATE_DIR / "index_cache.json"
 
 mcp = FastMCP("synapse")
 
@@ -38,16 +37,19 @@ def _ensure_loaded() -> tuple[OllamaEmbedder, VectorStore, object]:
     if _state["embedder"] is None:
         _state["embedder"] = OllamaEmbedder()
     if _state["store"] is None:
-        _state["store"] = VectorStore()
+        _state["store"] = VectorStore(
+            path=os.getenv("SYNAPSE_CHROMA_PATH") or str(STATE_DIR / "chroma"))
 
     current_mtime = GRAPH_PATH.stat().st_mtime if GRAPH_PATH.exists() else 0.0
     if _state["graph"] is None or current_mtime > _state["graph_mtime"]:
         g = load_graph(GRAPH_PATH)
         if g is None:
-            # Build from scratch — first run with no cached graph
-            notes, _ = index_vault(VAULT_PATH, CACHE_PATH, force=True)
+            # First run with no saved graph. Pass no cache: writing the embedding
+            # cache here would mark every note indexed without embedding it.
+            notes, _ = index_vault(VAULT_PATH, cache_path=None, force=True)
             g = build_graph(notes)
-            current_mtime = GRAPH_PATH.stat().st_mtime if GRAPH_PATH.exists() else 0.0
+            save_graph(g, GRAPH_PATH)
+            current_mtime = GRAPH_PATH.stat().st_mtime
         _state["graph"] = g
         _state["graph_mtime"] = current_mtime
     return _state["embedder"], _state["store"], _state["graph"]
@@ -97,7 +99,8 @@ def get_note(path: str) -> dict:
     full = VAULT_PATH / path
     try:
         full = full.resolve()
-        if not str(full).startswith(str(VAULT_PATH.resolve())):
+        # startswith() would let ~/vault-private through for a vault at ~/vault
+        if not full.is_relative_to(VAULT_PATH.resolve()):
             return {"error": "path escapes vault"}
         if not full.exists():
             return {"error": "not found", "path": path}

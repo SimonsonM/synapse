@@ -37,17 +37,36 @@ def index(vault: Path, state: Path, force: bool):
     click.echo(f"vault: {vault}")
     click.echo(f"state: {state}")
 
-    # Indexer
+    embedder = OllamaEmbedder()
+    if not embedder.health():
+        raise click.ClickException("Ollama not reachable. Start it and retry.")
+
+    # The indexer marks files done as soon as it reads them. Keep the old cache
+    # so a failed embedding run doesn't leave notes marked indexed but never embedded.
+    old_cache = cache_path.read_bytes() if cache_path.exists() else None
+
     click.echo("scanning vault…")
     changed, removed = index_vault(vault, cache_path, force=force)
     click.echo(f"  changed: {len(changed)}  removed: {len(removed)}")
 
-    # Embeddings
-    embedder = OllamaEmbedder()
-    if not embedder.health():
-        raise click.ClickException("Ollama not reachable — start it and retry")
+    store = VectorStore(path=_chroma_path(state))
+    try:
+        _embed_and_store(changed, removed, embedder, store)
+    except BaseException:
+        if old_cache is None:
+            cache_path.unlink(missing_ok=True)
+        else:
+            cache_path.write_bytes(old_cache)
+        raise
 
-    store = VectorStore()
+    _rebuild_graph(vault, graph_path, store)
+
+
+def _chroma_path(state: Path) -> str:
+    return os.getenv("SYNAPSE_CHROMA_PATH") or str(state / "chroma")
+
+
+def _embed_and_store(changed, removed, embedder, store) -> None:
     if changed:
         click.echo(f"embedding {len(changed)} notes (model={embedder.model})…")
         # Batch in chunks of 16 to stay friendly to Ollama
@@ -61,6 +80,8 @@ def index(vault: Path, state: Path, force: bool):
         store.delete_paths(removed)
         click.echo(f"deleted {len(removed)} from vector store")
 
+
+def _rebuild_graph(vault: Path, graph_path: Path, store) -> None:
     # Graph: rebuild from full vault (cheap; in-memory)
     click.echo("rebuilding graph…")
     all_notes, _ = index_vault(vault, cache_path=None, force=True)
@@ -89,7 +110,7 @@ def query(query: str, k: int, state: Path):
         raise click.ClickException("no graph found — run `synapse index` first")
 
     embedder = OllamaEmbedder()
-    store = VectorStore()
+    store = VectorStore(path=_chroma_path(state))
     results = hybrid_search(query, embedder, store, g, k=k)
 
     if not results:
@@ -117,7 +138,7 @@ def stats(state: Path):
     s = graph_stats(g)
     for k, v in s.items():
         click.echo(f"{k}: {v}")
-    store = VectorStore()
+    store = VectorStore(path=_chroma_path(state))
     click.echo(f"embeddings: {store.count()}")
 
 

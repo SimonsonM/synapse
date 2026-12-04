@@ -92,7 +92,8 @@ def hybrid_search(
     for path in list(seed_paths):
         if path not in graph:
             continue
-        nearby = {nbr for _, nbr, _ in graph.out_edges(path, data=True)}
+        # Links count in both directions: a note other matches link TO is just as relevant.
+        nearby = set(graph.successors(path)) | set(graph.predecessors(path))
         overlap = nearby & seed_paths
         if overlap:
             seeds[path]["graph_boost"] += cluster_bonus * len(overlap)
@@ -108,7 +109,7 @@ def hybrid_search(
             if path not in graph:
                 continue
             seed_score = data["vector_score"] + data["graph_boost"]
-            for _, nbr, edata in graph.out_edges(path, data=True):
+            for nbr in set(graph.successors(path)) | set(graph.predecessors(path)):
                 if nbr in seeds or nbr in expanded:
                     continue
                 node_data = graph.nodes.get(nbr, {})
