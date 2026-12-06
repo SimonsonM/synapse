@@ -28,6 +28,10 @@ GRAPH_PATH = STATE_DIR / "graph.pkl"
 
 mcp = FastMCP("synapse")
 
+# Every tool only reads the vault and the index. Saying so lets careful MCP
+# clients call them without asking first.
+READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+
 # Lazy singletons — built on first request. Graph is mtime-checked so
 # `synapse index` runs are picked up without restarting the MCP server.
 _state: dict = {"embedder": None, "store": None, "graph": None, "graph_mtime": 0.0}
@@ -55,7 +59,7 @@ def _ensure_loaded() -> tuple[OllamaEmbedder, VectorStore, object]:
     return _state["embedder"], _state["store"], _state["graph"]
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def search_vault(query: str, k: int = 10) -> dict:
     """Search the vault using hybrid vector + graph retrieval.
 
@@ -89,7 +93,7 @@ def search_vault(query: str, k: int = 10) -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def get_note(path: str) -> dict:
     """Fetch the full content of a specific note by its vault-relative path.
 
@@ -113,7 +117,7 @@ def get_note(path: str) -> dict:
         return {"error": str(e), "path": path}
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def get_neighbors(path: str, depth: int = 1, edge_kinds: str = "") -> dict:
     """Return the graph neighbors of a note, optionally filtered by edge kind.
 
@@ -154,7 +158,7 @@ def get_neighbors(path: str, depth: int = 1, edge_kinds: str = "") -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def find_path(from_path: str, to_path: str) -> dict:
     """Find the shortest weighted path between two notes through the graph.
 
@@ -188,7 +192,7 @@ def find_path(from_path: str, to_path: str) -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def recent_activity(days: int = 7, types: str = "", k: int = 30) -> dict:
     """List recently created or updated notes. Pure metadata query — no embeddings.
 
@@ -238,7 +242,7 @@ def recent_activity(days: int = 7, types: str = "", k: int = 30) -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY)
 def cluster_summary(query: str, k: int = 8, expand_neighbors: bool = True) -> dict:
     """Identify the topical cluster around a query.
 
